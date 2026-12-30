@@ -244,10 +244,12 @@ class CubicSmoothingSpline(
             return m.diagonal().sum()
 
         a, b = CubicSmoothingSpline._smoothing_matrices(dx, w)
-        return 1.0 / (1.0 + trace(a) / (6.0 * trace(b)))
+        ratio = trace(a) / (6.0 * trace(b))
+        p = 1.0 / (1.0 + ratio)
+        return p, ratio * p if p > 0.5 else 1.0 - p
 
     @staticmethod
-    def _normalize_smooth(x: np.ndarray, w: np.ndarray, smooth: float | None) -> float:
+    def _normalize_smooth(x: np.ndarray, w: np.ndarray, smooth: float | None) -> tuple[float, float]:
         """
         See the explanation here: https://github.com/espdev/csaps/pull/47
         """
@@ -259,9 +261,9 @@ class CubicSmoothingSpline(
         k = 80 * (span**3) * (x.size**-2) * (eff_x**-0.5) * (eff_w**-0.5)
 
         s = 0.5 if smooth is None else smooth
-        p = s / (s + (1 - s) * k)
-
-        return p
+        penalty = (1 - s) * k
+        p = s / (s + penalty)
+        return p, penalty / (s + penalty) if p > 0.5 else 1.0 - p
 
     @staticmethod
     def _make_spline(x, y, w, smooth, shape, normalizedsmooth):
@@ -283,20 +285,22 @@ class CubicSmoothingSpline(
 
             return c, p
 
-        p = smooth
-
+        # Keep the roughness weight separately: with closely spaced knots
+        # an automatic p can round to 1 while its complement still matters.
         if normalizedsmooth:
-            p = CubicSmoothingSpline._normalize_smooth(x, w, smooth)
+            p, roughness = CubicSmoothingSpline._normalize_smooth(x, w, smooth)
         elif smooth is None:
-            p = CubicSmoothingSpline._compute_smooth(dx, w)
+            p, roughness = CubicSmoothingSpline._compute_smooth(dx, w)
+        else:
+            p, roughness = smooth, 1.0 - smooth
 
         # For interpolation the curvature system is already tridiagonal.
         # The coupled system needs positive finite weights for rescaling.
-        if 0.0 <= p < 1.0 and np.all((w > 0) & np.isfinite(w)):
-            return CubicSmoothingSpline._smooth_coefficients(dx, y, w, p, shape), p
+        if 0.0 <= p and roughness > 0.0 and np.all((w > 0) & np.isfinite(w)):
+            return CubicSmoothingSpline._smooth_coefficients(dx, y, w, p, roughness, shape), p
 
         r, qtw = CubicSmoothingSpline._smoothing_matrices(dx, w)
-        pp = 6.0 * (1.0 - p)
+        pp = 6.0 * roughness
 
         # Solve linear system for the 2nd derivatives
         a = pp * qtw + p * r
@@ -347,14 +351,14 @@ class CubicSmoothingSpline(
         return r, qtw
 
     @staticmethod
-    def _smooth_coefficients(dx, y, w, p, shape):
+    def _smooth_coefficients(dx, y, w, p, roughness, shape):
         """Compute the cubic coefficients in units of the average knot spacing."""
         # Work in units of the average interval. The integrated squared
         # curvature scales with the inverse cube of the change in x units.
         scale = dx.mean()
         dx /= scale
         fit = p * scale**3
-        b = (1.0 - p) / w
+        b = roughness / w
         # Balance the two terms using the geometric mean of the
         # extreme penalties. A common scale leaves the fit unchanged.
         norm = fit + np.sqrt(b.min()) * np.sqrt(b.max())

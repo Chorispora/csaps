@@ -193,6 +193,9 @@ def csaps(
         with the same weights, pass the returned value as ``smooth`` and leave
         ``normalizedsmooth=False``. This avoids normalizing the factors twice
         if the original call used ``normalizedsmooth=True``.
+        If the effective factor rounds to 1 in floating point, repeat the
+        original automatic or normalized call instead: the returned scalar
+        alone cannot represent the small roughness weight used for the fit.
 
     ssp_obj : ISmoothingSpline
         Smoothing spline object if ``xidata`` was not set:

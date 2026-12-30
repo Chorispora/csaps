@@ -330,3 +330,16 @@ def test_evaluate_nu_extrapolate(nu, extrapolate):
     y_ss = ss(xi, nu=nu, extrapolate=extrapolate)
 
     np.testing.assert_allclose(y_ss, y_cs, rtol=1e-05, atol=1e-08, equal_nan=True)
+
+
+@pytest.mark.parametrize('smooth, normalized', [(None, False), (None, True), (0.5, True)])
+def test_smoothing_invariant_to_time_units(smooth, normalized):
+    # Identical sample times stored as microseconds or seconds must give
+    # the same automatically scaled or normalized fit, not an interpolant.
+    x = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    y = np.array([0.0, 1.0, 0.0, 2.0, 0.0, 4.0])
+    query = np.linspace(0, 5, 13)
+    fit = csaps.CubicSmoothingSpline(x, y, smooth=smooth, normalizedsmooth=normalized)
+    fit_seconds = csaps.CubicSmoothingSpline(x * 1e-6, y, smooth=smooth, normalizedsmooth=normalized)
+    assert not np.allclose(fit(x), y)
+    np.testing.assert_allclose(fit_seconds(query * 1e-6), fit(query), rtol=1e-10, atol=1e-12)
